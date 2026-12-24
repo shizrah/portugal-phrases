@@ -1,7 +1,8 @@
 // Saves the whole app, audio included, so it works without a connection.
-// Raise AUDIO when audio files change. Everything else refreshes by itself when online.
-importScripts("data/phrases.js");
-const SHELL = "portugal-shell-1", AUDIO = "portugal-audio-1";
+// Raise the v= number when phrases are added, so phones that already have the app save the new audio.
+// Raise AUDIO when existing audio files change. Everything else refreshes by itself when online.
+importScripts("data/phrases.js?v=2");
+const SHELL = "portugal-shell-1", AUDIO = "portugal-audio-2";
 const shell = ["./", "assets/app.css", "assets/app.js", "data/phrases.js", "manifest.webmanifest",
   "assets/bricolage.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png"];
 const audio = COURSE.flatMap(d => d.lessons).flatMap(l => l.phrases)
@@ -16,7 +17,7 @@ async function saveAudio() {
 
 self.addEventListener("install", e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(shell)));
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(shell.map(u => new Request(u, { cache: "no-cache" })))));
 });
 self.addEventListener("activate", e => e.waitUntil((async () => {
   for (const name of await caches.keys())

@@ -9,7 +9,7 @@ const WAIT = [HOUR / 12, 2 * HOUR, 10 * HOUR, 24 * HOUR, 72 * HOUR];
 /* ---------- course and saved progress ---------- */
 const lessons = COURSE.flatMap(d => d.lessons.map(l => ({ ...l, day: d.day })));
 const phrases = lessons.flatMap(l => l.phrases);
-const byId = new Map(phrases.map(p => [p.id, p]));
+const core = lessons.filter(l => l.day).flatMap(l => l.phrases), extra = lessons.filter(l => !l.day).flatMap(l => l.phrases);
 
 let state = { who: "o", seen: {} };
 try { state = { ...state, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* start fresh */ }
@@ -19,6 +19,7 @@ const mine = text => text.replace(/\{(.*?)\|(.*?)\}/g, (_, o, a) => state.who ==
 const pt = p => mine(p.pt);
 const learned = p => p.id in state.seen;
 const known = list => list.filter(learned).length;
+const score = () => `${known(core)} of ${core.length} phrases` + (known(extra) ? `, plus ${known(extra)} extra` : "");
 const due = () => phrases.filter(p => learned(p) && state.seen[p.id].due <= Date.now())
   .sort((a, b) => state.seen[a.id].due - state.seen[b.id].due);
 function grade(p, right) {
@@ -101,13 +102,14 @@ function learnView() {
   return [
     h("header", { className: "top" },
       h("h1", {}, "Portugal in 3 days"),
-      h("p", { className: "muted" }, count ? `${count} of ${phrases.length} phrases learned. Each one paints a tile.`
-        : `${phrases.length} phrases, in lessons of about 5 minutes. Each phrase you learn paints a tile.`)),
+      h("p", { className: "muted" }, count ? `Learned: ${score()}. Each one paints a tile.`
+        : `${core.length} phrases, in lessons of about 5 minutes. Each phrase you learn paints a tile.`)),
     h("div", { className: "next" },
       ready ? h("a", { className: "btn main", href: "#/review" }, `Review ${ready} phrase${ready > 1 ? "s" : ""}`) : null,
       next ? h("a", { className: "btn" + (ready ? "" : " main"), href: "#/lesson/" + next.id }, `${count ? "Continue" : "Start"}: ${next.title}`) : null),
     COURSE.map(d => h("section", { className: "day" },
-      h("h2", {}, `Day ${d.day}: ${d.title}`),
+      h("h2", {}, d.day ? `Day ${d.day}: ${d.title}` : d.title),
+      d.day ? null : h("p", { className: "muted" }, `${extra.length} more common phrases. Skip these until you know the 3-day course.`),
       h("ul", { className: "lessons" }, d.lessons.map(l => h("li", {},
         h("a", { href: "#/lesson/" + l.id },
           h("div", { className: "head" }, h("b", {}, l.title), h("span", {}, `${known(l.phrases)} of ${l.phrases.length}`)),
@@ -256,7 +258,7 @@ function startLesson(lesson) {
     frame(1, 1, [
       h("div", { className: "wall", ariaHidden: "true" }, lesson.phrases.map(() => svg("tile", ""))),
       h("p", { className: "prompt" }, `${lesson.title}: done`),
-      h("p", {}, `You know ${known(phrases)} of ${phrases.length} phrases. These will come back in Review in a couple of hours, which is what makes them stick.`)
+      h("p", {}, `You know ${score()}. These will come back in Review in a couple of hours, which is what makes them stick.`)
     ], h("div", { className: "foot" },
       next ? h("a", { className: "btn main", href: "#/lesson/" + next.id }, `Next: ${next.title}`) : null,
       h("a", { className: "btn" + (next ? "" : " main"), href: "#/" }, "Back to lessons")));
@@ -376,7 +378,10 @@ addEventListener("hashchange", render);
 render();
 if (navigator.serviceWorker) {
   navigator.serviceWorker.register("sw.js").catch(e => console.warn("Offline mode unavailable", e));
-  navigator.serviceWorker.ready.then(r => r.active.postMessage("save-audio"));
+  const saveAudio = () => navigator.serviceWorker.ready.then(r => r.active.postMessage("save-audio"));
+  saveAudio();
+  // After an update, the new worker is the one that knows about newly added audio.
+  navigator.serviceWorker.addEventListener("controllerchange", saveAudio);
 }
 navigator.storage?.persist?.();
 })();

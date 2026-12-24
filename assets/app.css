@@ -116,3 +116,4 @@ dialog .btn { border-color: currentColor; color: inherit; }
 #nav a[aria-current] { color: var(--blue); border-color: var(--yellow); }
 #due { background: var(--yellow); color: #14213f; font-size: .8rem; line-height: 1.4rem; min-width: 1.4rem; padding: 0 .35rem; border-radius: .7rem; text-align: center; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.day > .muted { margin-bottom: .75rem; }
