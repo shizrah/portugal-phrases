@@ -1,0 +1,50 @@
+// Saves the whole app, audio included, so it works without a connection.
+// Raise AUDIO when audio files change. Everything else refreshes by itself when online.
+importScripts("data/phrases.js");
+const SHELL = "portugal-shell-1", AUDIO = "portugal-audio-1";
+const shell = ["./", "assets/app.css", "assets/app.js", "data/phrases.js", "manifest.webmanifest",
+  "assets/bricolage.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png"];
+const audio = COURSE.flatMap(d => d.lessons).flatMap(l => l.phrases)
+  .flatMap(p => p.pt.includes("{") ? [`audio/${p.id}.mp3`, `audio/${p.id}-f.mp3`] : [`audio/${p.id}.mp3`]);
+
+async function saveAudio() {
+  const cache = await caches.open(AUDIO);
+  for (const url of audio) {
+    try { if (!(await cache.match(url))) await cache.add(url); } catch { /* next visit retries */ }
+  }
+}
+
+self.addEventListener("install", e => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(shell)));
+});
+self.addEventListener("activate", e => e.waitUntil((async () => {
+  for (const name of await caches.keys())
+    if (name.startsWith("portugal-") && name !== SHELL && name !== AUDIO) await caches.delete(name);
+  await self.clients.claim();
+})()));
+
+let saving;
+self.addEventListener("fetch", e => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== "GET" || url.origin !== location.origin || !url.href.startsWith(registration.scope)) return;
+  if (url.pathname.endsWith(".mp3")) {
+    e.respondWith(caches.match(url.href).then(hit => hit || fetch(e.request)));
+    return;
+  }
+  e.respondWith((async () => {
+    const cache = await caches.open(SHELL), key = e.request.mode === "navigate" ? "./" : e.request;
+    try {
+      const res = await fetch(e.request, { cache: "no-cache", signal: AbortSignal.timeout(4000) });
+      if (res.ok) await cache.put(key, res.clone());
+      return res;
+    } catch (err) {
+      const hit = await cache.match(key, { ignoreSearch: true });
+      if (hit) return hit;
+      throw err;
+    }
+  })());
+});
+self.addEventListener("message", e => {
+  if (e.data === "save-audio") e.waitUntil(saving ??= saveAudio().finally(() => { saving = null; }));
+});

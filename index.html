@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Portugal in 3 Days</title>
+  <meta name="description" content="Learn the European Portuguese phrases you need for a trip to Portugal, in three days. With audio, works offline.">
+  <meta name="theme-color" content="#1c3f94">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="preload" href="assets/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="tile" viewBox="0 0 40 40">
+      <rect width="40" height="40" class="t-glaze"/>
+      <path class="t-blue" d="M0 0h14A14 14 0 0 1 0 14zM40 0v14A14 14 0 0 1 26 0zM40 40H26a14 14 0 0 1 14-14zM0 40V26a14 14 0 0 1 14 14z"/>
+      <path class="t-blue" d="M20 5c5 5 5 10 0 15-5-5-5-10 0-15zM35 20c-5 5-10 5-15 0 5-5 10-5 15 0zM20 35c-5-5-5-10 0-15 5 5 5 10 0 15zM5 20c5-5 10-5 15 0-5 5-10 5-15 0z"/>
+      <circle cx="20" cy="20" r="4" class="t-yellow"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12-1.5a5 5 0 0 1 0 9M18.5 5a8.5 8.5 0 0 1 0 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-big" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </svg>
+  <main id="app" tabindex="-1"></main>
+  <nav id="nav" aria-label="Main">
+    <a href="#/">Learn</a>
+    <a href="#/review">Review<span id="due" hidden></span></a>
+    <a href="#/phrases">Phrases</a>
+  </nav>
+  <dialog id="show" aria-label="Phrase to show someone"></dialog>
+  <noscript>This app needs JavaScript turned on.</noscript>
+  <script src="data/phrases.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
