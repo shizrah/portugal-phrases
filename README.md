@@ -4,14 +4,14 @@ Learn the European Portuguese phrases you need for a trip to Portugal, in three 
 
 **Open the app:** https://shizrah.github.io/portugal-phrases/
 
-- 76 phrases in 10 short lessons: listen, say it, then answer from memory
+- 77 phrases in 10 short lessons, plus 47 optional extras: listen, say it, then answer from memory
 - Review brings phrases back after 2 hours, 10 hours, 1 day and 3 days
 - Searchable phrase list, with a full-screen view to show someone
 - Works offline after the first visit. Progress stays in your browser.
 
 ## Change the phrases
 
-Edit `data/phrases.js`, then run `tools/make_audio.py` to create the missing audio (its header lists what it needs). If you replace existing audio, raise the `AUDIO` number in `sw.js`.
+Edit `data/phrases.js`, then run `tools/make_audio.py` to create the missing audio (its header lists what it needs). Raise the `v=` number in `sw.js` when you add phrases. If you replace existing audio, raise the `AUDIO` number in `sw.js`.
 
 Every push to `main` deploys to GitHub Pages.
 
