@@ -80,7 +80,7 @@ async function play(p, rate = 1) {
     if (e.name !== "NotAllowedError" && e.name !== "AbortError") console.warn("Audio failed", url, e);
   }
 }
-const stopAudio = () => { request++; player.pause(); window.speechSynthesis?.cancel(); };
+const stopAudio = () => { request++; player.pause(); window.speechSynthesis?.cancel(); try { playing?.stop(); } catch { /* not started */ } playing = null; };
 const audioButtons = p => h("div", { className: "audio" },
   h("button", { className: "btn", onclick: () => play(p) }, svg("i-play"), "Listen"),
   h("button", { className: "btn", onclick: () => play(p, .7) }, "Slower"));
@@ -361,32 +361,39 @@ let talk = [];
 try { talk = JSON.parse(localStorage.getItem(TALK)) || []; } catch { /* start fresh */ }
 const saveTalk = () => { try { localStorage.setItem(TALK, JSON.stringify(talk)); } catch { /* private mode */ } };
 
-const engine = (() => {
-  let worker, serial = 0, waiting = new Map(), onprogress;
+// A worker that answers requests, plus whether the files it needs are already on this phone.
+function background(url, cacheName, fileCount) {
+  let worker, serial = 0, onprogress;
+  const waiting = new Map();
   const start = () => {
-    worker = new Worker("translator/worker.js");
-    const fail = e => { for (const { reject } of waiting.values()) reject(e); waiting.clear(); worker.terminate(); worker = null; };
-    worker.onerror = e => fail(new Error(e.message || "The translator could not start"));
-    worker.onmessage = ({ data }) => {
+    const mine = worker = new Worker(url);
+    mine.onerror = e => {
+      for (const { reject } of waiting.values()) reject(new Error(e.message || `${url} could not start`));
+      waiting.clear(); mine.terminate();
+      if (worker === mine) worker = null;
+    };
+    mine.onmessage = ({ data }) => {
       if ("progress" in data) return onprogress?.(data.progress);
       const w = waiting.get(data.id);
       waiting.delete(data.id);
-      // The engine can't be restarted inside the same worker, so a failure means a new one next time.
-      if (data.error) { w.reject(new Error(data.error)); fail(new Error(data.error)); }
-      else w.resolve(data.result);
+      if (data.error) w.reject(new Error(data.error)); else w.resolve(data.result);
     };
   };
-  const ask = message => new Promise((resolve, reject) => {
-    if (!worker) start();
-    waiting.set(++serial, { resolve, reject });
-    worker.postMessage({ id: serial, ...message });
-  });
   return {
-    saved: async () => "caches" in window && await caches.has(MODELS) && (await (await caches.open(MODELS)).keys()).length >= MODEL_FILES,
-    load: progress => { onprogress = progress; return ask({ task: "load" }); },
-    translate: (text, from) => ask({ task: "translate", text, from })
+    ask: (task, data, progress) => new Promise((resolve, reject) => {
+      if (progress) onprogress = progress;
+      if (!worker) start();
+      waiting.set(++serial, { resolve, reject });
+      worker.postMessage({ id: serial, task, ...data });
+    }),
+    // An engine that failed can't be started again in the same worker.
+    reset() { worker?.terminate(); worker = null; waiting.clear(); },
+    saved: async () => "caches" in window && await caches.has(cacheName) && (await (await caches.open(cacheName)).keys()).length >= fileCount
   };
-})();
+}
+const engine = background("translator/worker.js", MODELS, MODEL_FILES);
+const speech = background("speech/worker.js", "portugal-speech-1", 18);
+let speechReady = false; // the app's own voice and recognition are on this phone
 
 // The course's own phrases were checked and recorded, so they win over the translation model.
 const checked = { en: new Map(), pt: new Map() };
@@ -397,7 +404,7 @@ for (const p of phrases) {
 async function translate(text, from) {
   const p = checked[from].get(Rules.key(text));
   if (p) return from === "en" ? { text: pt(p), phrase: p.id } : { text: p.en };
-  return engine.translate(text, from);
+  return engine.ask("translate", { text, from });
 }
 
 /* Speaking. Only ever a voice from Portugal: a Brazilian one is never used in its place. */
@@ -408,11 +415,9 @@ const voiceFor = lang => {
 };
 synth?.getVoices(); // starts loading the list, which arrives later
 let silent = () => {}; // called when the phone's voice fails, set by the Translate page
-function speak(turn, rate = 1) {
-  const lang = LANG[turn.from].other, p = turn.phrase && phrases.find(x => x.id === turn.phrase);
-  const busy = synth?.speaking || synth?.pending;
+function speakWithPhone(turn, rate) {
+  const lang = LANG[turn.from].other, busy = synth?.speaking || synth?.pending;
   stopAudio();
-  if (p && turn.to === pt(p)) return play(p, rate === 1 ? 1 : .7);
   const voice = voiceFor(lang);
   if (!voice) return;
   const mineNow = request;
@@ -433,6 +438,93 @@ function speak(turn, rate = 1) {
   };
   // Android can swallow speech that starts right after a cancel.
   if (busy) setTimeout(start, 200, true); else start(true);
+}
+
+/* The app's own voice from Portugal. */
+let sound = null; // one audio output, opened by a tap because Chrome blocks sound before one
+const openSound = () => { sound ??= new AudioContext(); if (sound.state !== "running") sound.resume().catch(() => {}); return sound; };
+addEventListener("click", () => { if (document.querySelector(".talk")) openSound(); }, true);
+const spoken = new Map();
+let playing = null;
+async function speakWithApp(text, rate) {
+  stopAudio();
+  const mineNow = request, id = rate + text;
+  if (!spoken.has(id)) spoken.set(id, speech.ask("speak", { text, rate: .9 * rate }).catch(e => { spoken.delete(id); throw e; }));
+  if (spoken.size > 20) spoken.delete(spoken.keys().next().value);
+  const { samples, sampleRate } = await spoken.get(id);
+  if (mineNow !== request) return;
+  const out = openSound(), buffer = out.createBuffer(1, samples.length, sampleRate), source = out.createBufferSource();
+  buffer.copyToChannel(samples, 0);
+  source.buffer = buffer;
+  source.connect(out.destination);
+  playing = source;
+  source.start();
+}
+async function speak(turn, rate = 1) {
+  const p = turn.phrase && phrases.find(x => x.id === turn.phrase);
+  if (p && turn.to === pt(p)) { stopAudio(); return play(p, rate); }
+  if (turn.from === "en" && speechReady) {
+    try { return await speakWithApp(turn.to, rate); } catch (e) { console.warn("The app's voice failed", e); }
+  }
+  speakWithPhone(turn, rate);
+}
+
+/* Listening inside the app: records the microphone, then recognises the words on this phone. */
+const MIC_TROUBLE = { NotAllowedError: "not-allowed", SecurityError: "not-allowed", NotFoundError: "audio-capture", NotReadableError: "mic-busy" };
+function record(from, { onText, onEnd, onLevel }) {
+  let stream, context, stopped = false, chunks = [], length = 0, floor = 1, voiced = 0, quiet = 0;
+  const close = () => { stream?.getTracks().forEach(t => t.stop()); context?.close().catch(() => {}); };
+  const end = (heard, problem) => { close(); if (listening === session) { listening = null; onEnd(heard, problem); } };
+  const session = {
+    abort() { stopped = true; close(); },
+    async finish() {
+      if (stopped) return;
+      stopped = true;
+      const sampleRate = context?.sampleRate;
+      close(); // before speaking: with the microphone open, Android plays sound as if on a call
+      if (length < (sampleRate || 48000) * .3) return end("", "");
+      const samples = new Float32Array(length);
+      let at = 0, peak = 0;
+      for (const c of chunks) { samples.set(c, at); at += c.length; }
+      for (const s of samples) peak = Math.max(peak, Math.abs(s));
+      if (peak < .002) return end("", "silent-mic");
+      for (let i = 0; i < samples.length; i++) samples[i] *= Math.min(20, .8 / peak); // someone speaking from further away
+      onText(from === "en" ? "Working out what you said…" : "Working out what they said…");
+      try { end(await speech.ask("hear", { lang: from, samples, sampleRate }), ""); }
+      catch (e) { end("", e.message); }
+    }
+  };
+  listening = session;
+  (async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (stopped) return close();
+      context = new AudioContext();
+      await context.audioWorklet.addModule("speech/recorder.js");
+      if (stopped) return close();
+      const node = new AudioWorkletNode(context, "recorder", { numberOfOutputs: 0 });
+      let level = 0, count = 0;
+      node.port.onmessage = ({ data }) => {
+        if (stopped) return;
+        chunks.push(data); length += data.length;
+        for (const s of data) level += s * s;
+        count += data.length;
+        const step = count / context.sampleRate;
+        if (step < .05) return;
+        const loud = Math.sqrt(level / count);
+        level = count = 0;
+        onLevel(Math.min(1, loud * 8));
+        floor = Math.min(floor * 1.01, Math.max(loud, .001)); // follows the background noise
+        if (loud > Math.max(.008, floor * 3)) { voiced += step; quiet = 0; } else quiet += step;
+        const seconds = length / context.sampleRate;
+        // Stops by itself after a pause. In a noisy place it may need a tap.
+        if ((voiced > .3 && quiet > 1.6) || seconds > 30 || (voiced <= .3 && seconds > 20)) session.finish();
+      };
+      context.createMediaStreamSource(stream).connect(node);
+      if (context.state !== "running") await context.resume();
+      onText(from === "en" ? "Listening…" : "A ouvir…");
+    } catch (e) { stopped = true; end("", MIC_TROUBLE[e.name] || `${e.name}: ${e.message}`); }
+  })();
 }
 
 /* Listening, with Chrome's speech recognition. */
@@ -491,6 +583,8 @@ const TROUBLE = {
   "not-allowed": "Chrome isn't allowed to use the microphone. Tap the icon beside the web address, open Permissions and allow the microphone.",
   "service-not-allowed": "Speech recognition is turned off on this phone. Type below instead, or use the microphone on your keyboard.",
   "audio-capture": "No microphone was found. Type below instead.",
+  "mic-busy": "Another app is using the microphone. Close it and try again.",
+  "silent-mic": "The microphone gave no sound. Check that Chrome is allowed to use it in your phone's settings, and that microphone access isn't turned off.",
   "network": "Speech recognition needs a connection. Type below instead: translation still works offline.",
   "language-not-supported": "This phone's speech service isn't set up for that language."
 };
