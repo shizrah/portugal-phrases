@@ -449,11 +449,26 @@ const TROUBLE = {
   "language-not-supported": "This browser can't listen in that language. Type below instead, or use the microphone on your keyboard."
 };
 
+/* The translator's own home screen icon. Chrome offers to install it only at ?app=translate, and may not offer at all. */
+const isTranslator = new URLSearchParams(location.search).get("app") === "translate";
+let installer = null;
+const installBox = h("div", { className: "install" });
+function paintInstall() {
+  const standalone = matchMedia("(display-mode: standalone)").matches;
+  installBox.replaceChildren(...(standalone ? [] : !isTranslator
+    ? [h("a", { className: "btn", href: "?app=translate#/translate" }, "Get a home screen icon")]
+    : installer ? [h("button", { className: "btn", async onclick() { const ask = installer; installer = null; await ask.prompt(); paintInstall(); } }, "Add icon to home screen")]
+      : [h("p", { className: "muted" }, "For a home screen icon, open Chrome's menu (three dots) and choose Add to Home screen.")]));
+}
+addEventListener("beforeinstallprompt", e => { if (isTranslator) { e.preventDefault(); installer = e; paintInstall(); } });
+addEventListener("appinstalled", () => { if (isTranslator) installBox.replaceChildren(h("p", { className: "muted" }, "Added. Look for Translator on your home screen or in your app list.")); });
+
 function translateView() {
   const box = h("div");
+  paintInstall();
   engine.saved().catch(() => false).then(saved => box.isConnected && box.replaceChildren(...(saved ? talkView() : setupView(box))));
   return [h("header", { className: "top" }, h("h1", {}, "Translate"),
-    h("p", { className: "muted" }, "Speak English and it comes out in Portuguese from Portugal. Replies come back in English.")), box];
+    h("p", { className: "muted" }, "Speak English and it comes out in Portuguese from Portugal. Replies come back in English."), installBox), box];
 }
 
 function setupView(box) {

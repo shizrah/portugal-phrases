@@ -8,6 +8,9 @@
   "display": "standalone",
   "background_color": "#eef2f8",
   "theme_color": "#1c3f94",
+  "shortcuts": [
+    { "name": "Translate", "url": "./#/translate", "icons": [{ "src": "assets/translate-192.png", "type": "image/png", "sizes": "192x192" }] }
+  ],
   "icons": [
     { "src": "assets/icon.svg", "type": "image/svg+xml", "sizes": "any" },
     { "src": "assets/icon-192.png", "type": "image/png", "sizes": "192x192" },

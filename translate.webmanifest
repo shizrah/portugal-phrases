@@ -1,0 +1,17 @@
+{
+  "name": "Portuguese Translator",
+  "short_name": "Translator",
+  "description": "Speak English, hear European Portuguese, and the other way round",
+  "id": "./translator",
+  "start_url": "./?app=translate#/translate",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef2f8",
+  "theme_color": "#1c3f94",
+  "icons": [
+    { "src": "assets/translate.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "assets/translate-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "assets/translate-512.png", "type": "image/png", "sizes": "512x512" },
+    { "src": "assets/translate-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ]
+}

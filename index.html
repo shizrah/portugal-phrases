@@ -9,6 +9,15 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <script>
+    // The translator's own home screen icon opens ?app=translate, which installs separately from the course.
+    if (new URLSearchParams(location.search).get("app") === "translate") {
+      document.title = "Portuguese Translator";
+      document.querySelector("[rel=manifest]").href = "translate.webmanifest";
+      document.querySelector("[rel=icon]").href = "assets/translate.svg";
+      document.querySelector("[rel=apple-touch-icon]").href = "assets/translate-192.png";
+    }
+  </script>
   <link rel="preload" href="assets/bricolage.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/app.css">
 </head>

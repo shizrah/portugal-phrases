@@ -3,7 +3,8 @@
 // Raise AUDIO when existing audio files change. Everything else refreshes by itself when online.
 importScripts("data/phrases.js?v=2");
 const SHELL = "portugal-shell-2", AUDIO = "portugal-audio-2", TRANSLATOR = "portugal-translator-1";
-const shell = ["./", "assets/app.css", "assets/app.js", "data/phrases.js", "manifest.webmanifest",
+const shell = ["./", "assets/app.css", "assets/app.js", "data/phrases.js", "manifest.webmanifest", "translate.webmanifest",
+  "assets/translate.svg", "assets/translate-192.png", "assets/translate-512.png",
   "translator/rules.js", "translator/worker.js", "translator/engine.js", "assets/bricolage.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png"];
 const audio = COURSE.flatMap(d => d.lessons).flatMap(l => l.phrases)
   .flatMap(p => p.pt.includes("{") ? [`audio/${p.id}.mp3`, `audio/${p.id}-f.mp3`] : [`audio/${p.id}.mp3`]);

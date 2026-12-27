@@ -132,3 +132,4 @@ dialog .btn { border-color: currentColor; color: inherit; }
 .mic:disabled { opacity: .45; }
 .group .link { display: block; }
 #nav a { font-size: .95rem; }
+.install:not(:empty) { margin-top: .9rem; }
