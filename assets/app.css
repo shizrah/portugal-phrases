@@ -22,7 +22,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.5 syste
 main { max-width: 34rem; margin: 0 auto; padding: 0 1rem calc(6rem + env(safe-area-inset-bottom)); outline: 0; }
 h1, h2, h3, .pt { font-family: var(--display); line-height: 1.15; margin: 0; text-wrap: balance; }
 p { margin: 0; }
-button, input { font: inherit; color: inherit; }
+button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
 a { color: var(--blue); }
 :focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
@@ -117,3 +117,18 @@ dialog .btn { border-color: currentColor; color: inherit; }
 #due { background: var(--yellow); color: #14213f; font-size: .8rem; line-height: 1.4rem; min-width: 1.4rem; padding: 0 .35rem; border-radius: .7rem; text-align: center; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .day > .muted { margin-bottom: .75rem; }
+
+/* Translate */
+.setup { display: grid; gap: 1rem; }
+.phrase .pt.reply { font-family: inherit; font-size: 1.6rem; }
+.type { display: grid; gap: .6rem; margin: 1rem 0; }
+.type textarea { width: 100%; padding: .8rem 1rem; border: 2px solid var(--line); border-radius: .6rem; background: var(--card); font-size: 1.05rem; resize: vertical; }
+.talk { position: sticky; bottom: calc(3.6rem + env(safe-area-inset-bottom)); margin: 1rem -1rem 0; padding: .75rem 1rem; background: var(--bg); border-top: 1px solid var(--line); }
+.status:not(:empty) { padding-bottom: .6rem; font-size: 1.1rem; }
+.mic { flex: 1; display: flex; align-items: center; justify-content: center; gap: .6rem; min-height: 4.5rem; padding: .5rem; border: 2px solid var(--blue); border-radius: .8rem; background: var(--blue); color: var(--on-blue); text-align: left; line-height: 1.2; }
+.mic.pt { background: var(--card); color: var(--blue); font-family: inherit; }
+.mic b, .mic small { display: block; }
+.mic.on { background: var(--yellow); border-color: var(--yellow); color: #14213f; }
+.mic:disabled { opacity: .45; }
+.group .link { display: block; }
+#nav a { font-size: .95rem; }

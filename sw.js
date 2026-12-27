@@ -2,9 +2,9 @@
 // Raise the v= number when phrases are added, so phones that already have the app save the new audio.
 // Raise AUDIO when existing audio files change. Everything else refreshes by itself when online.
 importScripts("data/phrases.js?v=2");
-const SHELL = "portugal-shell-1", AUDIO = "portugal-audio-2";
+const SHELL = "portugal-shell-2", AUDIO = "portugal-audio-2", TRANSLATOR = "portugal-translator-1";
 const shell = ["./", "assets/app.css", "assets/app.js", "data/phrases.js", "manifest.webmanifest",
-  "assets/bricolage.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png"];
+  "translator/rules.js", "translator/worker.js", "translator/engine.js", "assets/bricolage.woff2", "assets/icon.svg", "assets/icon-192.png", "assets/icon-512.png"];
 const audio = COURSE.flatMap(d => d.lessons).flatMap(l => l.phrases)
   .flatMap(p => p.pt.includes("{") ? [`audio/${p.id}.mp3`, `audio/${p.id}-f.mp3`] : [`audio/${p.id}.mp3`]);
 
@@ -21,7 +21,7 @@ self.addEventListener("install", e => {
 });
 self.addEventListener("activate", e => e.waitUntil((async () => {
   for (const name of await caches.keys())
-    if (name.startsWith("portugal-") && name !== SHELL && name !== AUDIO) await caches.delete(name);
+    if (name.startsWith("portugal-") && ![SHELL, AUDIO, TRANSLATOR].includes(name)) await caches.delete(name);
   await self.clients.claim();
 })()));
 
@@ -29,6 +29,7 @@ let saving;
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin || !url.href.startsWith(registration.scope)) return;
+  if (url.pathname.endsWith(".gz")) return; // translator/worker.js downloads and saves these itself
   if (url.pathname.endsWith(".mp3")) {
     e.respondWith(caches.match(url.href).then(hit => hit || fetch(e.request)));
     return;
