@@ -1,5 +1,6 @@
 // Speech on the phone itself: a Portugal voice, and recognition of Portuguese and English. Nothing is sent anywhere.
-// Messages in: { id, task: "save" | "load" }, { id, task: "speak", text, rate } or { id, task: "hear", lang, samples, sampleRate }
+// The page starts one of these for each: the voice, Portuguese and English. That way it can close one to free memory.
+// Messages in: { id, task: "saved" | "save" }, { id, task: "load", lang }, { id, task: "speak", text, rate } or { id, task: "hear", lang, samples, sampleRate }
 // Messages out: { progress } while downloading, then { id, result } or { id, error }
 importScripts("../translator/files.js", "engine.js", "engine-asr.js", "engine-tts.js");
 (() => {
@@ -40,7 +41,7 @@ async function withFiles(list, make) {
   const wasm = await engine();
   for (const [path, names] of Object.entries(list)) {
     wasm.FS.mkdirTree(path.slice(0, path.lastIndexOf("/")));
-    wasm.FS.writeFile(path, new Uint8Array(await files.unpack(...names)));
+    wasm.FS.writeFile(path, new Uint8Array(await files.unpack(...names)), { canOwn: true });
   }
   try { return make(wasm); } finally { for (const path of Object.keys(list)) if (!path.startsWith("/espeak")) wasm.FS.unlink(path); }
 }
@@ -57,12 +58,12 @@ const ears = {
 };
 
 const tasks = {
+  saved: () => files.saved(),
   save: () => files.save(),
-  // One after another: loading all at once would need too much memory for a phone.
-  async load() { await voice(); await ears.en(); await ears.pt(); },
+  async load({ lang }) { await (lang ? ears[lang]() : voice()); },
   async speak({ text, rate }) {
     const audio = (await voice()).generate({ text: /[.?!]$/.test(text) ? text : text + ".", sid: 0, speed: rate });
-    return { samples: audio.samples, sampleRate: audio.sampleRate };
+    return { samples: audio.samples.slice(), sampleRate: audio.sampleRate };
   },
   async hear({ lang, samples, sampleRate }) {
     const recognizer = await ears[lang](), stream = recognizer.createStream();

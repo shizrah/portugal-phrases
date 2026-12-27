@@ -1,10 +1,10 @@
 // Runs the translation model off the main thread, so the page stays responsive.
-// Messages in: { id, task: "load" } or { id, task: "translate", text, from }
+// Messages in: { id, task: "saved" | "save" | "load" } or { id, task: "translate", text, from }
 // Messages out: { progress } while downloading, then { id, result } or { id, error }
 importScripts("rules.js", "files.js");
 (() => { // engine.js fills the global scope with names of its own, such as run()
 "use strict";
-const CACHE = "portugal-translator-1"; // raise the number when a .gz file changes, here, in sw.js and in app.js
+const CACHE = "portugal-translator-2"; // raise the number when a .gz file changes, here, in sw.js and in app.js
 const SIZES = {
   "engine.wasm.gz": 1822309,
   "vocab.spm.gz": 410348,
@@ -82,12 +82,15 @@ function translate(text, from) {
   return { text: pt, back: run(Rules.prepare(pt, "pt"), "pt") };
 }
 
-onmessage = async ({ data: { id, task, text, from } }) => {
-  try {
-    await (loading ??= load().catch(e => { loading = null; throw e; }));
-    postMessage({ id, result: task === "translate" ? translate(text, from) : true });
-  } catch (e) {
-    postMessage({ id, error: String(e?.message || e) });
-  }
+const ready = () => loading ??= load().catch(e => { loading = null; throw e; });
+const tasks = {
+  saved: () => files.saved(),
+  save: async () => { await files.save(); return true; },
+  load: async () => { await ready(); return true; },
+  translate: async ({ text, from }) => { await ready(); return translate(text, from); }
+};
+onmessage = async ({ data }) => {
+  try { postMessage({ id: data.id, result: await tasks[data.task](data) }); }
+  catch (e) { postMessage({ id: data.id, error: String(e?.message || e) }); }
 };
 })();

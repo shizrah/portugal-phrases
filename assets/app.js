@@ -356,13 +356,13 @@ function showBig(p, listen = () => play(p)) {
 
 /* ---------- translate ---------- */
 const LANG = { en: { code: "en-US", other: "pt" }, pt: { code: "pt-PT", other: "en" } };
-const TALK = "portugal-translations", MODELS = "portugal-translator-1", MODEL_FILES = 6;
+const TALK = "portugal-translations";
 let talk = [];
 try { talk = JSON.parse(localStorage.getItem(TALK)) || []; } catch { /* start fresh */ }
 const saveTalk = () => { try { localStorage.setItem(TALK, JSON.stringify(talk)); } catch { /* private mode */ } };
 
-// A worker that answers requests, plus whether the files it needs are already on this phone.
-function background(url, cacheName, fileCount) {
+// A worker that answers requests. Translation and speech each have one, so the page stays responsive.
+function background(url) {
   let worker, serial = 0, onprogress;
   const waiting = new Map();
   const start = () => {
@@ -387,12 +387,22 @@ function background(url, cacheName, fileCount) {
       worker.postMessage({ id: serial, task, ...data });
     }),
     // An engine that failed can't be started again in the same worker.
-    reset() { worker?.terminate(); worker = null; waiting.clear(); },
-    saved: async () => "caches" in window && await caches.has(cacheName) && (await (await caches.open(cacheName)).keys()).length >= fileCount
+    reset() {
+      worker?.terminate(); worker = null;
+      for (const { reject } of waiting.values()) reject(new Error("stopped"));
+      waiting.clear();
+    }
   };
 }
-const engine = background("translator/worker.js", MODELS, MODEL_FILES);
-const speech = background("speech/worker.js", "portugal-speech-1", 18);
+const engine = background("translator/worker.js");
+const speech = background("speech/worker.js"); // the voice from Portugal
+const ear = { en: background("speech/worker.js"), pt: background("speech/worker.js") };
+// Each part needs a few hundred MB while it is open, so most phones keep only the language that is needed next.
+const roomy = navigator.deviceMemory >= 8;
+function openEar(lang) {
+  if (!roomy) ear[LANG[lang].other].reset();
+  return ear[lang].ask("load", { lang });
+}
 let speechReady = false; // the app's own voice and recognition are on this phone
 
 // The course's own phrases were checked and recorded, so they win over the translation model.
@@ -490,11 +500,13 @@ function record(from, { onText, onEnd, onLevel }) {
       if (peak < .002) return end("", "silent-mic");
       for (let i = 0; i < samples.length; i++) samples[i] *= Math.min(20, .8 / peak); // someone speaking from further away
       onText(from === "en" ? "Working out what you said…" : "Working out what they said…");
-      try { end(await speech.ask("hear", { lang: from, samples, sampleRate }), ""); }
-      catch (e) { end("", e.message); }
+      try { end(await ear[from].ask("hear", { lang: from, samples, sampleRate }), ""); }
+      catch (e) { ear[from].reset(); return end("", e.message); }
+      openEar(LANG[from].other).catch(() => {}); // most likely to speak next
     }
   };
   listening = session;
+  openEar(from).catch(() => {}); // a failure shows up when it is asked to hear
   (async () => {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -603,44 +615,75 @@ function paintInstall() {
 addEventListener("beforeinstallprompt", e => { if (isTranslator) { e.preventDefault(); installer = e; paintInstall(); } });
 addEventListener("appinstalled", () => { if (isTranslator) installBox.replaceChildren(h("p", { className: "muted" }, "Added. Look for Translator on your home screen or in your app list.")); });
 
+/* Downloads. The two parts are separate, so translating typed text works as soon as the first one is in. */
+const MB = { engine: 53, speech: 147 };
+const inAppBrowser = /; wv\)/.test(navigator.userAgent);
+const openInChrome = () => h("a", { className: "btn", href: `intent://${location.host}${location.pathname}?app=translate#Intent;scheme=https;package=com.android.chrome;end` }, "Open in Chrome");
+async function download(part, onprogress) {
+  if (!("caches" in window) || !window.DecompressionStream) throw new Error("This browser is too old. Update Chrome in the Play Store.");
+  let lock;
+  // The download stops when the screen turns off, so keep it on.
+  try { lock = await navigator.wakeLock?.request("screen"); } catch { /* optional */ }
+  navigator.storage?.persist?.().catch(() => {});
+  try { await part.ask("save", {}, onprogress); part.reset(); } finally { lock?.release().catch(() => {}); }
+}
+function downloadBox({ part, label, intro, done }) {
+  const bar = h("progress", { max: 1, value: 0, hidden: true, ariaLabel: "Download progress" }), note = h("p", { role: "status" });
+  const go = h("button", { className: "btn main", async onclick() {
+    const text = x => `Downloading ${Math.floor(x * 100)}%`;
+    go.disabled = true; bar.hidden = false; go.textContent = text(0);
+    note.textContent = "Keep this page open. If it's interrupted, it carries on from where it stopped.";
+    try { await download(part, x => { bar.value = x; go.textContent = text(x); }); }
+    catch (e) {
+      console.warn("Download failed", e);
+      go.disabled = false; go.textContent = "Carry on downloading";
+      note.textContent = `Stopped: ${e.message}. What has arrived so far is kept.`;
+      return;
+    }
+    done();
+  } }, label);
+  return Object.assign(h("div", { className: "setup" }, h("p", {}, intro), go, h("div", { className: "bar" }, bar), note), { start: () => go.click() });
+}
+
 function translateView() {
   const box = h("div");
   paintInstall();
-  engine.saved().catch(() => false).then(saved => box.isConnected && box.replaceChildren(...(saved ? talkView() : setupView(box))));
+  const show = start => { if (box.isConnected) box.replaceChildren(...talkView(start)); };
+  const setup = () => [downloadBox({ part: engine, label: `Download (${MB.engine + MB.speech} MB)`, done: () => show(true),
+    intro: "Everything runs on your phone, so there is no account and, once it is downloaded, nothing you say is sent anywhere. It downloads once, best on Wi-Fi. You can type to translate after the first quarter." }), checkBox()];
+  engine.ask("saved").then(saved => saved ? show(false) : box.replaceChildren(...setup()),
+    e => box.replaceChildren(h("p", { className: "status" }, `The translator can't start in this browser: ${e.message}`), openInChrome()));
   return [h("header", { className: "top" }, h("h1", {}, "Translate"),
-    h("p", { className: "muted" }, "Speak English and it comes out in Portuguese from Portugal. Replies come back in English."), installBox), box];
+    h("p", { className: "muted" }, "Speak English and hear it in Portuguese from Portugal. Record the reply and read it in English."), installBox),
+    inAppBrowser ? h("div", { className: "setup" }, h("p", {}, "This page is open inside another app, where the microphone and downloads may not work."), openInChrome()) : null, box].filter(Boolean);
 }
 
-function setupView(box) {
-  const bar = h("progress", { max: 1, value: 0, ariaLabel: "Download progress" }), note = h("p", { className: "muted", role: "status" });
-  const go = h("button", { className: "btn main", async onclick() {
-    go.disabled = true; bar.hidden = false; note.textContent = "Downloading. Keep this page open.";
-    try {
-      await engine.load(x => { bar.value = x; go.textContent = x < 1 ? `Downloading ${Math.round(x * 100)}%` : "Starting…"; });
-      navigator.storage?.persist?.();
-      if (box.isConnected) box.replaceChildren(...talkView());
-    } catch (e) {
-      console.warn("Translator download failed", e);
-      go.disabled = false; bar.hidden = true; go.textContent = "Try again";
-      note.textContent = "The download didn't finish. Check your connection and free storage. Parts already downloaded are kept.";
-    }
-  } }, "Download the translator (52 MB)");
-  bar.hidden = true;
-  return [h("div", { className: "setup" },
-    h("p", {}, "The translator runs on your phone, so there is no account to create. It downloads once. Use Wi-Fi if you can. Your speech is turned into text by Chrome's own service, which needs a connection."),
-    go, h("div", { className: "bar" }, bar), note)];
-}
-
-function talkView() {
-  engine.load().catch(e => say(`The translator couldn't start: ${e.message}`));
-  const status = h("p", { className: "status", role: "status" });
+function talkView(startDownload) {
+  engine.ask("load").catch(e => { engine.reset(); say(`The translator couldn't start: ${e.message}`); });
+  const extra = h("div");
+  const speechSaved = () => {
+    speechReady = true;
+    extra.replaceChildren();
+    help.replaceChildren();
+    paint();
+    speech.ask("load").then(() => openEar("en")).catch(e => { speechReady = false; speech.reset(); say(`The app's speech couldn't start, so it's using the phone's: ${e.message}`); paint(); });
+  };
+  speech.ask("saved").catch(() => false).then(saved => {
+    if (!now.isConnected) return;
+    if (saved) return speechSaved();
+    const box = downloadBox({ part: speech, label: `Download speech (${MB.speech} MB)`, done: speechSaved,
+      intro: "Typing works now. This last part adds the voice from Portugal and lets the app hear both languages itself." });
+    extra.replaceChildren(box);
+    if (startDownload) box.start();
+  });
+  const status = h("p", { className: "status", role: "status" }), meter = h("progress", { max: 1, value: 0, hidden: true, className: "meter", ariaLabel: "Microphone level" });
   const say = text => { status.textContent = text; };
   const now = h("div", { className: "now" }), past = h("div"), help = h("div");
   const input = h("textarea", { rows: 2, placeholder: "Or type here", ariaLabel: "Text to translate", autocapitalize: "sentences" });
 
   const turnCard = turn => {
     const toPt = turn.from === "en", out = h("p", { className: toPt ? "pt" : "pt reply", lang: toPt ? "pt-PT" : "en" }, turn.to);
-    const voice = voiceFor(LANG[turn.from].other) || turn.phrase;
+    const voice = (toPt && speechReady) || voiceFor(LANG[turn.from].other) || turn.phrase;
     return h("div", { className: "phrase" },
       h("p", { className: "muted", lang: toPt ? "en" : "pt-PT" }, turn.said), out,
       turn.back ? h("p", { className: "note" }, h("span", { className: "muted" }, "Back in English: "), turn.back) : null,
@@ -659,7 +702,6 @@ function talkView() {
         talk = [turn, ...talk.filter(t => t !== turn)]; saveTalk(); paint(); scrollTo(0, 0); speak(turn);
       } }, h("span", {}, turn.said), h("span", { className: "pt", lang: turn.from === "en" ? "pt-PT" : "en" }, turn.to))))),
       h("button", { className: "link", onclick() { talk = []; saveTalk(); paint(); } }, "Clear translations"))] : []));
-    if (!voiceFor("pt")) help.replaceChildren(voiceHelp("No voice from Portugal on this phone"));
   };
   const run = async (text, from) => {
     if (!text.trim()) return;
@@ -669,9 +711,11 @@ function talkView() {
       if (!status.isConnected) return;
       const turn = { from, said: text.trim(), to, back, phrase };
       talk = [turn, ...talk].slice(0, 30);
-      saveTalk(); paint(); say("");
+      saveTalk(); paint();
       scrollTo(0, 0);
-      speak(turn);
+      say(from === "en" && speechReady && !phrase ? "Preparing the voice…" : "");
+      await speak(turn);
+      if (status.textContent === "Preparing the voice…") say("");
     } catch (e) { console.warn("Translation failed", e); say(`That didn't translate: ${e.message}`); }
   };
 
@@ -681,17 +725,20 @@ function talkView() {
       stopAudio();
       say("");
       try {
-        listen(from, {
+        (speechReady ? record : listen)(from, {
           onText: t => { say(t); },
+          onLevel: x => { meter.value = x; },
           onEnd(heard, problem) {
+            meter.hidden = true;
             button.classList.remove("on"); text.textContent = label; other(from).disabled = false;
             if (heard) return run(heard, from);
-            say(TROUBLE[problem] || (!problem || problem === "no-speech" ? "Nothing was heard. Tap and try again, close to the phone." : `The phone's speech service stopped (${problem}). Tap to try again.`));
-            if (from === "pt" && problem && problem !== "no-speech" && problem !== "not-allowed") help.replaceChildren(keyboardHelp(input));
+            say(TROUBLE[problem] || (!problem || problem === "no-speech" ? "No words were recognised. Tap and try again, close to the phone." : `Listening stopped (${problem}). Tap to try again.`));
+            if (from === "pt" && !speechReady && problem && problem !== "no-speech" && problem !== "not-allowed") help.replaceChildren(keyboardHelp(input));
           }
         });
+        meter.hidden = !speechReady; meter.value = 0;
         button.classList.add("on"); text.textContent = from === "en" ? "Tap when done" : "Toque para parar"; other(from).disabled = true;
-        say(from === "en" ? "Listening…" : "A ouvir…");
+        if (!speechReady) say(from === "en" ? "Listening…" : "A ouvir…");
       } catch (e) { stopListening(); say(`The microphone didn't start: ${e.message}`); }
     } }, svg("i-mic"), h("span", {}, text, h("small", {}, hint)));
     if (from === "pt") button.lang = "pt-PT";
@@ -709,16 +756,48 @@ function talkView() {
   synth?.addEventListener?.("voiceschanged", function later() { if (now.isConnected) paint(); else synth.removeEventListener("voiceschanged", later); });
   setTimeout(paint);
   silent = lang => { if (now.isConnected && lang === "pt") help.replaceChildren(voiceHelp("The phone's Portuguese voice didn't start")); };
-  return [now, help, h("div", { className: "type" }, input, h("div", { className: "row" }, sendEn, sendPt)), past,
-    voiceHelp(), h("details", {}, h("summary", {}, "About the translator"), h("div", {},
-      h("p", {}, "Translation happens on your phone and works offline. When you use a microphone button, Chrome sends the sound to its speech service, normally Google's, and that needs a connection."),
-      h("p", {}, "If that service has no European Portuguese, the app listens with its Brazilian setting. What you read and hear stays European Portuguese."),
+  return [extra, now, help, h("div", { className: "type" }, input, h("div", { className: "row" }, sendEn, sendPt)), past,
+    checkBox(), h("details", {}, h("summary", {}, "About the translator"), h("div", {},
+      h("p", {}, "Once both parts are downloaded, listening, translating and the Portuguese voice all happen on your phone, even offline. English replies are read by the phone's own voice."),
+      h("p", {}, "Until the speech part is downloaded, the microphone buttons use Chrome's speech service, normally Google's."),
+      h("p", {}, "The app stops listening after a pause. Somewhere noisy, tap the button when the person has finished."),
       h("p", {}, "\"Back in English\" shows what the Portuguese says. If it doesn't match what you meant, say it again in a shorter, simpler way."),
       h("p", {}, "It is a machine translation and can be wrong. Don't rely on it for medical or legal matters. The emergency number is 112."))),
-    h("div", { className: "talk" }, status, Recognition ? h("div", { className: "row" }, english, portuguese)
+    h("div", { className: "talk" }, status, meter, Recognition || navigator.mediaDevices ? h("div", { className: "row" }, english, portuguese)
       : h("p", { className: "muted" }, "This browser can't listen. Open the app in Chrome, or use the microphone on your keyboard."))];
 }
-const voiceHelp = title => h("details", { open: !!title }, h("summary", {}, title || "No sound, or the wrong accent?"), h("div", {},
+/* Tries every part in turn and names the one that fails. */
+function checkBox() {
+  const list = h("ul", { className: "checks" }), report = [];
+  const go = h("button", { className: "btn", async onclick() {
+    go.disabled = true; report.length = 0; list.replaceChildren();
+    const step = async (name, test) => {
+      const line = h("li", {}, `${name}: checking…`);
+      list.append(line);
+      let text;
+      try { text = `✓ ${name}: ${await test()}`; } catch (e) { text = `✗ ${name}: ${e.name && e.name !== "Error" ? e.name + ", " : ""}${e.message}`; }
+      line.textContent = text; report.push(text);
+    };
+    const need = ok => { if (!ok) throw new Error("not downloaded yet"); };
+    let clip;
+    await step("Browser", async () => { if (inAppBrowser) throw new Error("open inside another app, not in Chrome"); return navigator.userAgent.match(/Chrome\/\d+/)?.[0] || navigator.userAgent; });
+    await step("Storage", async () => { const { usage, quota } = await navigator.storage.estimate(); return `${Math.round(usage / 1e6)} MB used, ${Math.round((quota - usage) / 1e6)} MB available`; });
+    await step("Translation", async () => { need(await engine.ask("saved")); return (await engine.ask("translate", { text: "The pharmacy is on the left.", from: "en" })).text; });
+    await step("Portuguese voice", async () => { need(await speech.ask("saved")); const t = Date.now(); clip = await speech.ask("speak", { text: "A farmácia fica à esquerda.", rate: .9 }); return `made in ${((Date.now() - t) / 1000).toFixed(1)} s`; });
+    await step("Hearing Portuguese", async () => { if (!clip) throw new Error("needs the voice"); const t = Date.now(); openEar("pt").catch(() => {}); const words = await ear.pt.ask("hear", { lang: "pt", ...clip }); return `"${words}" in ${((Date.now() - t) / 1000).toFixed(1)} s`; });
+    await step("Microphone", async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }), label = stream.getAudioTracks()[0]?.label;
+      stream.getTracks().forEach(t => t.stop());
+      return `allowed${label ? `, ${label}` : ""}`;
+    });
+    go.disabled = false; go.textContent = "Check again"; copy.hidden = false;
+  } }, "Check this phone");
+  const copy = h("button", { className: "btn", hidden: true, async onclick() {
+    try { await navigator.clipboard.writeText(report.join("\n")); copy.textContent = "Copied"; } catch { copy.textContent = "Couldn't copy. Take a screenshot instead."; }
+  } }, "Copy the results");
+  return h("details", {}, h("summary", {}, "Something not working?"), h("div", {}, h("p", {}, "This tries each part and shows which one fails. If you hear nothing, also check the media volume."), go, list, copy));
+}
+const voiceHelp = title => h("details", { open: true }, h("summary", {}, title), h("div", {},
   h("p", {}, "The voice belongs to your phone. Android can list Portuguese before its voice is downloaded, and then stay silent or read it with an English voice."),
   h("p", {}, "To add it, search your phone's Settings for \"text-to-speech\", choose Google's engine, open its settings, then Install voice data, and pick Portuguese (Portugal). The names vary by phone. Then reopen this app.")));
 const keyboardHelp = input => h("details", { open: true }, h("summary", {}, "Use your keyboard's microphone instead"), h("div", {},

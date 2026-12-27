@@ -14,7 +14,7 @@ function punctuate(text, from) {
   text = text.trim().replace(/\s+/g, " ");
   if (!text) return "";
   text = text[0].toUpperCase() + text.slice(1);
-  if (from === "en") text = text.replace(/\bi\b(?=['’ ])/g, "I");
+  if (from === "en") text = text.replace(/^(excuse me|sorry|hello|hi)(?= \S+ )/i, "$1,").replace(/\bi\b(?=['’ ])/g, "I");
   // "my door is broken can you fix it" is two sentences
   if (from === "en" && !/[.?!]/.test(text) && !ASKS.en.test(text)) text = text.replace(/(\S{2,}),? (?=(?:can|could|would) you )/i, "$1. ")
     .replace(/\. [a-z]/, m => m.toUpperCase());
@@ -34,6 +34,7 @@ const BEFORE = {
     [/\b(?:ATM|cash machine|cashpoint)\b/gi, "ATM"]
   ],
   pt: [
+    [/\bcomboy(s?)\b/gi, "comboio$1"], [/\bmultibano\b/gi, "multibanco"], // the app's own speech recognition slips
     [/\bse faz favor\b/gi, "por favor"],
     [/\bao fundo à (direita|esquerda)/gi, "no fim do corredor à $1"],
     [/\bao fundo d(a|o)\b/gi, "no fim d$1"],
@@ -80,7 +81,7 @@ const BACK = Object.fromEntries(Object.entries(PAIR).map(([m, f]) => [f, m]));
 const ADJECTIVE = "((?: não)? (?:está|estava|é|era|foi) (?!perto|agora|fora|cerca|quando|como)| (?:mais )?(?=(?:próxim|públic|privad|limp|suj|pequen)[oa]))?(?:(?<=\\s)(\\p{L}+)([oa])(?!\\p{L}))?";
 const SWITCH = [
   ["banheiros", "casas de banho", PAIR], ["banheiro", "casa de banho", PAIR], ["ponto de autocarro", "paragem de autocarro", PAIR],
-  ["cardápio", "ementa", PAIR], ["projeto de lei", "conta", PAIR], ["geladeira", "frigorífico", BACK], ["tela", "ecrã", BACK], ["balsa", "ferry", BACK]
+  ["cardápio", "ementa", PAIR], ["projeto de lei", "conta", PAIR], ["passagem(?= de (?:comboio|autocarro|avião|ida|barco))", "bilhete", BACK], ["passagens(?= de (?:comboio|autocarro|avião|ida|barco))", "bilhetes", BACK], ["geladeira", "frigorífico", BACK], ["tela", "ecrã", BACK], ["balsa", "ferry", BACK]
 ].map(([from, to, map]) => [new RegExp(`${L}((?:(?:${Object.keys(map).join("|")}) ){0,2})${from}${R}${ADJECTIVE}`, "giu"), to, map]);
 
 const VERB_END = { ando: "ar", endo: "er", indo: "ir" };

@@ -5,7 +5,7 @@ const each = (fn, rows) => rows.forEach(([a, b]) => assert.equal(fn(a), b));
 
 test("adds the punctuation speech recognition leaves out", () => {
   each(t => prepare(t, "en"), [
-    ["where is the station", "Where is the station?"], ["excuse me can you help me", "Excuse me can you help me?"],
+    ["where is the station", "Where is the station?"], ["excuse me can you help me", "Excuse me, can you help me?"], ["sorry", "Sorry."],
     ["i am lost", "I am lost."], ["do not touch", "Do not touch."], ["What's that", "What's that?"], ["Hello!", "Hello!"], ["  ", ""]]);
   each(t => prepare(t, "pt"), [["onde é a estação", "Onde é a estação?"], ["tem de esperar", "Tem de esperar."]]);
 });
@@ -22,7 +22,7 @@ test("replaces Brazilian words", () => each(toEuropean, [
   ["O banheiro é perto?", "A casa de banho é perto?"], ["Onde fica o banheiro mais próximo?", "Onde fica a casa de banho mais próxima?"],
   ["Onde fica o ponto de ônibus?", "Onde fica a paragem de autocarro?"], ["Onde está o caixa eletrônico?", "Onde está o multibanco?"],
   ["É muito econômico, Antônio.", "É muito económico, António."], ["O estômago dói.", "O estômago dói."],
-  ["Há um erro no projeto de lei.", "Há um erro na conta."], ["Preciso de um fato de banho.", "Preciso de um fato de banho."]]));
+  ["Quero comprar uma passagem de comboio para o Porto.", "Quero comprar um bilhete de comboio para o Porto."], ["Há um erro no projeto de lei.", "Há um erro na conta."], ["Preciso de um fato de banho.", "Preciso de um fato de banho."]]));
 test("replaces Brazilian grammar", () => each(toEuropean, [
   ["O chuveiro não está funcionando.", "O chuveiro não está a funcionar."], ["Está me ouvindo?", "Está a ouvir-me?"],
   ["Você fala inglês?", "Fala inglês?"], ["Você pode me dizer?", "Pode dizer-me?"], ["Isto é para você.", "Isto é para si."],

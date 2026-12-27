@@ -135,3 +135,7 @@ dialog .btn { border-color: currentColor; color: inherit; }
 .install:not(:empty) { margin-top: .9rem; }
 .phrase + details, .now + div > details { margin-top: .75rem; }
 details ol { margin: 0; padding-left: 1.3rem; display: grid; gap: .4rem; }
+.setup .bar { padding: 0; }
+.meter { display: block; width: 100%; margin-bottom: .6rem; }
+.checks { margin: 0; padding: 0; list-style: none; display: grid; gap: .4rem; overflow-wrap: anywhere; }
+.install + .setup, .top + .setup { margin-bottom: 1.25rem; }
