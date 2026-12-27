@@ -407,46 +407,92 @@ const voiceFor = lang => {
   return lang === "pt" ? fits(/^pt[-_]PT/i)[0] : fits(/^en[-_]US/i)[0] || fits(/^en/i)[0];
 };
 synth?.getVoices(); // starts loading the list, which arrives later
+let silent = () => {}; // called when the phone's voice fails, set by the Translate page
 function speak(turn, rate = 1) {
-  stopAudio();
   const lang = LANG[turn.from].other, p = turn.phrase && phrases.find(x => x.id === turn.phrase);
+  const busy = synth?.speaking || synth?.pending;
+  stopAudio();
   if (p && turn.to === pt(p)) return play(p, rate === 1 ? 1 : .7);
   const voice = voiceFor(lang);
   if (!voice) return;
-  const u = new SpeechSynthesisUtterance(turn.to);
-  u.voice = voice; u.lang = voice.lang.replace("_", "-"); u.rate = rate;
-  synth.speak(u);
+  const mineNow = request;
+  const start = again => {
+    if (mineNow !== request) return; // something else has started since
+    const u = speak.now = new SpeechSynthesisUtterance(turn.to); // kept, or Chrome can drop it before it is spoken
+    let settled = false;
+    const failed = () => {
+      if (settled || mineNow !== request) return;
+      settled = true;
+      if (again) { synth.cancel(); setTimeout(start, 300, false); } else silent(lang);
+    };
+    u.voice = voice; u.lang = voice.lang.replace("_", "-"); u.rate = rate;
+    u.onstart = u.onend = () => { settled = true; };
+    u.onerror = failed;
+    setTimeout(failed, 5000);
+    synth.speak(u);
+  };
+  // Android can swallow speech that starts right after a cancel.
+  if (busy) setTimeout(start, 200, true); else start(true);
 }
 
 /* Listening, with Chrome's speech recognition. */
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let listening = null;
+// On Android, Chrome hands this to Google's speech service, which works only for languages set up on the phone.
+// European Portuguese may be missing there, so other Portuguese is tried for LISTENING only. The text shown and spoken stays European.
+const HEARS = { en: ["en-US"], pt: ["pt-PT", "pt-BR", "pt"] };
+const hears = { en: 0, pt: 0 }; // which of them worked last
+const WAIT_FOR_SPEECH = 20000; // the phone gives up after a few seconds, too short to hand it to someone
 function listen(from, { onText, onEnd }) {
-  const rec = new Recognition();
-  let heard = "", problem = "", timer;
-  rec.lang = LANG[from].code; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-  const finish = () => {
-    if (listening !== rec) return;
+  const began = Date.now(), first = hears[from];
+  let rec, timer, heard = "", stopping = false, tried = 0;
+  const session = {
+    finish() { stopping = true; rec.stop(); timer = setTimeout(end, 2500, ""); }, // some phones never report the end
+    abort() { rec.abort(); }
+  };
+  function end(problem) {
+    if (listening !== session) return;
     clearTimeout(timer);
     listening = null;
     onEnd(heard.trim(), problem);
-  };
-  rec.onresult = e => { heard = [...e.results].map(r => r[0].transcript).join(""); onText(heard); };
-  rec.onerror = e => { problem = e.error; };
-  rec.onend = finish;
-  // Some phones never report the end after a manual stop.
-  rec.finish = () => { rec.stop(); timer = setTimeout(finish, 2500); };
-  listening = rec;
-  rec.start();
+  }
+  function start() {
+    const mine = rec = new Recognition(), at = Date.now();
+    let problem = "";
+    rec.lang = HEARS[from][(first + tried) % HEARS[from].length];
+    rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+    rec.onresult = e => {
+      const text = [...e.results].map(r => r[0].transcript).join("");
+      if (text.trim()) { heard = text; onText(heard); } // a last, empty result must not wipe out the words
+    };
+    rec.onerror = e => { problem = e.error; };
+    rec.onend = () => {
+      if (listening !== session || mine !== rec) return;
+      if (heard) hears[from] = (first + tried) % HEARS[from].length;
+      if (heard || stopping) return end(problem);
+      if (problem === "language-not-supported" && ++tried < HEARS[from].length) return setTimeout(resume, 150);
+      // Nothing said yet: keep listening. A session that ends at once is a fault, not a pause.
+      if ((!problem || problem === "no-speech") && Date.now() - at > 1000 && Date.now() - began < WAIT_FOR_SPEECH) return setTimeout(resume, 150);
+      end(problem);
+    };
+    rec.start();
+  }
+  function resume() {
+    if (listening !== session) return;
+    if (stopping) return end("");
+    try { start(); } catch (e) { end(e.message); }
+  }
+  listening = session;
+  start();
 }
-const stopListening = () => { const rec = listening; listening = null; rec?.abort(); };
+const stopListening = () => { const session = listening; listening = null; session?.abort(); };
 
 const TROUBLE = {
   "not-allowed": "Chrome isn't allowed to use the microphone. Tap the icon beside the web address, open Permissions and allow the microphone.",
   "service-not-allowed": "Speech recognition is turned off on this phone. Type below instead, or use the microphone on your keyboard.",
   "audio-capture": "No microphone was found. Type below instead.",
   "network": "Speech recognition needs a connection. Type below instead: translation still works offline.",
-  "language-not-supported": "This browser can't listen in that language. Type below instead, or use the microphone on your keyboard."
+  "language-not-supported": "This phone's speech service isn't set up for that language."
 };
 
 /* The translator's own home screen icon. Chrome offers to install it only at ?app=translate, and may not offer at all. */
@@ -495,7 +541,7 @@ function talkView() {
   engine.load().catch(e => say(`The translator couldn't start: ${e.message}`));
   const status = h("p", { className: "status", role: "status" });
   const say = text => { status.textContent = text; };
-  const now = h("div", { className: "now" }), past = h("div");
+  const now = h("div", { className: "now" }), past = h("div"), help = h("div");
   const input = h("textarea", { rows: 2, placeholder: "Or type here", ariaLabel: "Text to translate", autocapitalize: "sentences" });
 
   const turnCard = turn => {
@@ -519,7 +565,7 @@ function talkView() {
         talk = [turn, ...talk.filter(t => t !== turn)]; saveTalk(); paint(); scrollTo(0, 0); speak(turn);
       } }, h("span", {}, turn.said), h("span", { className: "pt", lang: turn.from === "en" ? "pt-PT" : "en" }, turn.to))))),
       h("button", { className: "link", onclick() { talk = []; saveTalk(); paint(); } }, "Clear translations"))] : []));
-    if (!voiceFor("pt")) now.append(voiceHelp());
+    if (!voiceFor("pt")) help.replaceChildren(voiceHelp("No voice from Portugal on this phone"));
   };
   const run = async (text, from) => {
     if (!text.trim()) return;
@@ -537,7 +583,7 @@ function talkView() {
 
   const mic = (from, label, hint) => {
     const text = h("b", {}, label), button = h("button", { className: "mic " + from, onclick() {
-      if (listening) { listening.finish(); return; }
+      if (listening) return listening.finish();
       stopAudio();
       say("");
       try {
@@ -546,7 +592,8 @@ function talkView() {
           onEnd(heard, problem) {
             button.classList.remove("on"); text.textContent = label; other(from).disabled = false;
             if (heard) return run(heard, from);
-            say(TROUBLE[problem] || (problem === "aborted" ? "" : "Nothing was heard. Tap and try again, close to the phone."));
+            say(TROUBLE[problem] || (!problem || problem === "no-speech" ? "Nothing was heard. Tap and try again, close to the phone." : `The phone's speech service stopped (${problem}). Tap to try again.`));
+            if (from === "pt" && problem && problem !== "no-speech" && problem !== "not-allowed") help.replaceChildren(keyboardHelp(input));
           }
         });
         button.classList.add("on"); text.textContent = from === "en" ? "Tap when done" : "Toque para parar"; other(from).disabled = true;
@@ -567,17 +614,25 @@ function talkView() {
   // Voices load after the page does, and installing one needs no reload.
   synth?.addEventListener?.("voiceschanged", function later() { if (now.isConnected) paint(); else synth.removeEventListener("voiceschanged", later); });
   setTimeout(paint);
-  return [now, h("div", { className: "type" }, input, h("div", { className: "row" }, sendEn, sendPt)), past,
-    h("details", {}, h("summary", {}, "About the translator"), h("div", {},
+  silent = lang => { if (now.isConnected && lang === "pt") help.replaceChildren(voiceHelp("The phone's Portuguese voice didn't start")); };
+  return [now, help, h("div", { className: "type" }, input, h("div", { className: "row" }, sendEn, sendPt)), past,
+    voiceHelp(), h("details", {}, h("summary", {}, "About the translator"), h("div", {},
       h("p", {}, "Translation happens on your phone and works offline. When you use a microphone button, Chrome sends the sound to its speech service, normally Google's, and that needs a connection."),
+      h("p", {}, "If that service has no European Portuguese, the app listens with its Brazilian setting. What you read and hear stays European Portuguese."),
       h("p", {}, "\"Back in English\" shows what the Portuguese says. If it doesn't match what you meant, say it again in a shorter, simpler way."),
       h("p", {}, "It is a machine translation and can be wrong. Don't rely on it for medical or legal matters. The emergency number is 112."))),
     h("div", { className: "talk" }, status, Recognition ? h("div", { className: "row" }, english, portuguese)
       : h("p", { className: "muted" }, "This browser can't listen. Open the app in Chrome, or use the microphone on your keyboard."))];
 }
-const voiceHelp = () => h("details", { open: true }, h("summary", {}, "No voice from Portugal on this device"), h("div", {},
-  h("p", {}, "Translations will show as text until you add one. Brazilian voices are not used in its place."),
-  h("p", {}, "On Android, search your phone's Settings for \"text-to-speech\", choose Google's engine, open its settings, then Install voice data, and pick Portuguese (Portugal). The names vary by phone. Then reopen this app.")));
+const voiceHelp = title => h("details", { open: !!title }, h("summary", {}, title || "No sound, or the wrong accent?"), h("div", {},
+  h("p", {}, "The voice belongs to your phone. Android can list Portuguese before its voice is downloaded, and then stay silent or read it with an English voice."),
+  h("p", {}, "To add it, search your phone's Settings for \"text-to-speech\", choose Google's engine, open its settings, then Install voice data, and pick Portuguese (Portugal). The names vary by phone. Then reopen this app.")));
+const keyboardHelp = input => h("details", { open: true }, h("summary", {}, "Use your keyboard's microphone instead"), h("div", {},
+  h("p", {}, "This works without the app's own Portuguese button:"),
+  h("ol", {}, h("li", {}, "In Google's keyboard (Gboard), open its settings, then Languages, and add Portuguese (Portugal). You do this once."),
+    h("li", {}, "Tap the text box, switch the keyboard to Portuguese, and tap the keyboard's microphone."),
+    h("li", {}, "When they finish speaking, tap To English.")),
+  h("button", { className: "btn", onclick() { input.dataset.from = "pt"; input.lang = "pt-PT"; input.focus(); input.scrollIntoView({ block: "center" }); } }, "Open the text box")));
 
 /* ---------- navigation ---------- */
 function showDue() {
